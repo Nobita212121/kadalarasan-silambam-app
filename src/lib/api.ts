@@ -70,3 +70,17 @@ export function getTodayLocalDate(): string {
 export function getCurrentLocalMonth(): string {
   return getTodayLocalDate().slice(0, 7);
 }
+
+export function getFriendlyErrorMessage(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  try {
+    const parsed = JSON.parse(err.message) as { error?: string };
+    if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+      return parsed.error;
+    }
+  } catch {
+    // Plain error message
+  }
+  return err.message || fallback;
+}
+

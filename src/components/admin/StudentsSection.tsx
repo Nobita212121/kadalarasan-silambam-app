@@ -1,5 +1,7 @@
 import {
+  Check,
   CheckCircle2,
+  Copy,
   Edit3,
   KeyRound,
   Plus,
@@ -10,11 +12,18 @@ import {
   XCircle,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
-import { apiRequest, formatTime12h, getTodayLocalDate } from '../../lib/api';
+import { formatTime12h, getFriendlyErrorMessage, getTodayLocalDate } from '../../lib/api';
+import {
+  createStudentRecord,
+  listAdminStudents,
+  resetStudentPassword,
+  toggleStudentActiveStatus,
+  updateStudentRecord,
+} from '../../lib/firestoreAcademy';
 import type { ClassSchedule, StudentRecordItem } from '../../types';
 
 interface StudentsSectionProps {
-  token: string;
+  workspaceKey: string;
   classes: ClassSchedule[];
 }
 
@@ -29,11 +38,13 @@ interface StudentFormState {
   password: string;
 }
 
-export function StudentsSection({ token, classes }: StudentsSectionProps) {
+export function StudentsSection({ workspaceKey, classes }: StudentsSectionProps) {
   const [students, setStudents] = useState<StudentRecordItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const [lastCreatedCode, setLastCreatedCode] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('all');
@@ -45,6 +56,18 @@ export function StudentsSection({ token, classes }: StudentsSectionProps) {
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [newPasswordInput, setNewPasswordInput] = useState('');
+
+  const handleCopyCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(code);
+      window.setTimeout(() => {
+        setCopiedCode((curr) => (curr === code ? null : curr));
+      }, 1800);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
 
   const defaultClassId = classes[0]?.id || 'sat-sun';
   const [form, setForm] = useState<StudentFormState>({
@@ -62,22 +85,18 @@ export function StudentsSection({ token, classes }: StudentsSectionProps) {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams();
-      if (search.trim()) params.set('search', search.trim());
-      if (classFilter !== 'all') params.set('classId', classFilter);
-      if (statusFilter !== 'all') params.set('status', statusFilter);
-
-      const res = await apiRequest<{ students: StudentRecordItem[] }>(
-        `/api/admin/students?${params.toString()}`,
-        { token }
-      );
-      setStudents(res.students);
+      const list = await listAdminStudents(workspaceKey, {
+        search: search.trim() || undefined,
+        classId: classFilter,
+        status: statusFilter,
+      });
+      setStudents(list);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load students.');
+      setError(getFriendlyErrorMessage(err, 'Unable to load students.'));
     } finally {
       setLoading(false);
     }
-  }, [token, search, classFilter, statusFilter]);
+  }, [workspaceKey, search, classFilter, statusFilter]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -137,46 +156,37 @@ export function StudentsSection({ token, classes }: StudentsSectionProps) {
     setSubmitting(true);
     try {
       if (modalMode === 'add') {
-        const res = await apiRequest<{ student: { studentCode: string; fullName: string } }>(
-          '/api/admin/students',
-          {
-            method: 'POST',
-            token,
-            body: {
-              fullName: form.fullName,
-              mobile: form.mobile,
-              age: form.age ? Number(form.age) : null,
-              guardianName: form.guardianName,
-              address: form.address,
-              joinedDate: form.joinedDate,
-              classId: form.classId,
-              password: form.password,
-            },
-          }
-        );
+        const created = await createStudentRecord(workspaceKey, {
+          fullName: form.fullName,
+          mobile: form.mobile,
+          age: form.age ? Number(form.age) : null,
+          guardianName: form.guardianName,
+          address: form.address,
+          joinedDate: form.joinedDate,
+          classId: form.classId,
+          password: form.password,
+        });
+        setLastCreatedCode(created.studentCode);
         setBannerMsg(
-          `Added ${res.student.fullName} with generated Student ID: ${res.student.studentCode}`
+          `Added ${created.fullName} with permanent Student ID: ${created.studentCode}`
         );
       } else if (modalMode === 'edit' && selectedStudent) {
-        await apiRequest(`/api/admin/students/${selectedStudent.id}`, {
-          method: 'PUT',
-          token,
-          body: {
-            fullName: form.fullName,
-            mobile: form.mobile,
-            age: form.age ? Number(form.age) : null,
-            guardianName: form.guardianName,
-            address: form.address,
-            joinedDate: form.joinedDate,
-            classId: form.classId,
-          },
+        await updateStudentRecord(workspaceKey, selectedStudent.studentCode, {
+          fullName: form.fullName,
+          mobile: form.mobile,
+          age: form.age ? Number(form.age) : null,
+          guardianName: form.guardianName,
+          address: form.address,
+          joinedDate: form.joinedDate,
+          classId: form.classId,
         });
+        setLastCreatedCode(null);
         setBannerMsg(`Updated record for ${form.fullName} (${selectedStudent.studentCode}).`);
       }
       closeModal();
       await loadStudents();
     } catch (err) {
-      setModalError(err instanceof Error ? err.message : 'Unable to save student.');
+      setModalError(getFriendlyErrorMessage(err, 'Unable to save student.'));
     } finally {
       setSubmitting(false);
     }
@@ -188,17 +198,13 @@ export function StudentsSection({ token, classes }: StudentsSectionProps) {
     setModalError(null);
     setSubmitting(true);
     try {
-      await apiRequest(`/api/admin/students/${selectedStudent.id}/reset-password`, {
-        method: 'POST',
-        token,
-        body: { newPassword: newPasswordInput },
-      });
+      await resetStudentPassword(workspaceKey, selectedStudent.studentCode, newPasswordInput);
       setBannerMsg(
         `Password reset for ${selectedStudent.fullName} (${selectedStudent.studentCode}).`
       );
       closeModal();
     } catch (err) {
-      setModalError(err instanceof Error ? err.message : 'Unable to reset password.');
+      setModalError(getFriendlyErrorMessage(err, 'Unable to reset password.'));
     } finally {
       setSubmitting(false);
     }
@@ -208,11 +214,7 @@ export function StudentsSection({ token, classes }: StudentsSectionProps) {
     setError(null);
     setBannerMsg(null);
     try {
-      await apiRequest(`/api/admin/students/${student.id}/status`, {
-        method: 'PATCH',
-        token,
-        body: { isActive: !student.isActive },
-      });
+      await toggleStudentActiveStatus(workspaceKey, student.studentCode, !student.isActive);
       setBannerMsg(
         `${student.fullName} (${student.studentCode}) has been ${
           student.isActive ? 'deactivated' : 'activated'
@@ -220,7 +222,7 @@ export function StudentsSection({ token, classes }: StudentsSectionProps) {
       );
       await loadStudents();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update account status.');
+      setError(getFriendlyErrorMessage(err, 'Failed to update account status.'));
     }
   };
 
@@ -245,15 +247,39 @@ export function StudentsSection({ token, classes }: StudentsSectionProps) {
       </div>
 
       {bannerMsg && (
-        <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-900 flex items-center justify-between gap-4">
+        <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-900 flex flex-wrap items-center justify-between gap-3">
           <span>{bannerMsg}</span>
-          <button
-            type="button"
-            onClick={() => setBannerMsg(null)}
-            className="text-emerald-700 hover:text-emerald-900 text-xs font-medium whitespace-nowrap"
-          >
-            Dismiss
-          </button>
+          <div className="flex items-center gap-3">
+            {lastCreatedCode && (
+              <button
+                type="button"
+                onClick={() => void handleCopyCode(lastCreatedCode)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-100 rounded text-xs font-medium whitespace-nowrap"
+              >
+                {copiedCode === lastCreatedCode ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    Copy ID
+                  </>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setBannerMsg(null);
+                setLastCreatedCode(null);
+              }}
+              className="text-emerald-700 hover:text-emerald-900 text-xs font-medium whitespace-nowrap"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -355,9 +381,24 @@ export function StudentsSection({ token, classes }: StudentsSectionProps) {
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-sm">
                   {students.map((s) => (
-                    <tr key={s.id} className="hover:bg-slate-50/60 transition-colors">
+                    <tr key={s.studentCode} className="hover:bg-slate-50/60 transition-colors">
                       <td className="py-3.5 px-4 font-mono tabular-nums font-semibold text-navy-900 whitespace-nowrap">
-                        {s.studentCode}
+                        <div className="inline-flex items-center gap-1.5">
+                          <span>{s.studentCode}</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyCode(s.studentCode)}
+                            title="Copy Student ID"
+                            aria-label={`Copy ${s.studentCode}`}
+                            className="p-1 text-slate-400 hover:text-navy-900 rounded transition-colors"
+                          >
+                            {copiedCode === s.studentCode ? (
+                              <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </div>
                       </td>
                       <td className="py-3.5 px-4">
                         <p className="font-semibold text-slate-900">{s.fullName}</p>
@@ -446,12 +487,27 @@ export function StudentsSection({ token, classes }: StudentsSectionProps) {
             {/* Mobile List */}
             <div className="md:hidden divide-y divide-slate-200">
               {students.map((s) => (
-                <div key={s.id} className="p-4 space-y-3">
+                <div key={s.studentCode} className="p-4 space-y-3">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <p className="font-mono tabular-nums text-xs font-semibold text-navy-900">
-                        {s.studentCode}
-                      </p>
+                      <div className="inline-flex items-center gap-1.5">
+                        <p className="font-mono tabular-nums text-xs font-semibold text-navy-900">
+                          {s.studentCode}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyCode(s.studentCode)}
+                          title="Copy Student ID"
+                          aria-label={`Copy ${s.studentCode}`}
+                          className="p-1 text-slate-400 hover:text-navy-900 rounded"
+                        >
+                          {copiedCode === s.studentCode ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
                       <p className="text-base font-semibold text-slate-900 mt-0.5">{s.fullName}</p>
                       <p className="text-xs text-slate-600 font-mono tabular-nums">{s.mobile}</p>
                     </div>

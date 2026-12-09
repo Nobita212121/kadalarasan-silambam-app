@@ -1,22 +1,25 @@
 import { Clock, Lock, Save, ShieldCheck } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { apiRequest, formatTime12h } from '../../lib/api';
+import { formatTime12h, getFriendlyErrorMessage } from '../../lib/api';
+import {
+  changeOwnAdminPassword,
+  listAdminSlots,
+  updateClassTiming,
+} from '../../lib/firestoreAcademy';
 import type { AdminSlotInfo, AuthAdminUser, ClassSchedule } from '../../types';
 
 interface ClassesSettingsSectionProps {
-  token: string;
   currentUser: AuthAdminUser;
   classes: ClassSchedule[];
   onClassesUpdated: () => Promise<void>;
-  onTokenRotated: (newToken: string) => void;
+  onAdminUpdated: (nextAdmin: AuthAdminUser) => void;
 }
 
 export function ClassesSettingsSection({
-  token,
   currentUser,
   classes,
   onClassesUpdated,
-  onTokenRotated,
+  onAdminUpdated,
 }: ClassesSettingsSectionProps) {
   const [timings, setTimings] = useState<Record<string, { startTime: string; endTime: string }>>({});
   const [savingClassId, setSavingClassId] = useState<string | null>(null);
@@ -40,12 +43,12 @@ export function ClassesSettingsSection({
   }, [classes]);
 
   useEffect(() => {
-    apiRequest<{ admins: AdminSlotInfo[] }>('/api/admin/admins', { token })
-      .then((res) => setAdmins(res.admins))
+    listAdminSlots(currentUser.workspaceKey)
+      .then((list) => setAdmins(list))
       .catch(() => {
-        // Non-critical if metadata fails
+        // Non-critical if initial metadata fails
       });
-  }, [token]);
+  }, [currentUser.workspaceKey]);
 
   const handleSaveClassTiming = async (cls: ClassSchedule) => {
     const draft = timings[cls.id];
@@ -54,20 +57,13 @@ export function ClassesSettingsSection({
     setClassNotice(null);
     setSavingClassId(cls.id);
     try {
-      await apiRequest(`/api/admin/classes/${cls.id}`, {
-        method: 'PUT',
-        token,
-        body: {
-          startTime: draft.startTime,
-          endTime: draft.endTime,
-        },
-      });
+      await updateClassTiming(currentUser.workspaceKey, cls.id, draft.startTime, draft.endTime);
       await onClassesUpdated();
       setClassNotice(
         `Updated ${cls.name} timing to ${formatTime12h(draft.startTime)} – ${formatTime12h(draft.endTime)}.`
       );
     } catch (err) {
-      setClassError(err instanceof Error ? err.message : 'Unable to update class schedule.');
+      setClassError(getFriendlyErrorMessage(err, 'Unable to update class schedule.'));
     } finally {
       setSavingClassId(null);
     }
@@ -83,21 +79,14 @@ export function ClassesSettingsSection({
     }
     setPwdSaving(true);
     try {
-      const res = await apiRequest<{ message: string; token: string }>(
-        '/api/admin/change-password',
-        {
-          method: 'POST',
-          token,
-          body: { currentPassword, newPassword },
-        }
-      );
-      onTokenRotated(res.token);
+      const updatedAdmin = await changeOwnAdminPassword(currentUser, currentPassword, newPassword);
+      onAdminUpdated(updatedAdmin);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setPwdNotice('Your administrator password has been updated.');
+      setPwdNotice('Your administrator password has been updated permanently.');
     } catch (err) {
-      setPwdError(err instanceof Error ? err.message : 'Unable to update password.');
+      setPwdError(getFriendlyErrorMessage(err, 'Unable to update password.'));
     } finally {
       setPwdSaving(false);
     }
@@ -206,19 +195,19 @@ export function ClassesSettingsSection({
             </h3>
           </div>
           <p className="text-xs text-slate-500 mt-3">
-            System access is strictly restricted to two authorized administrator accounts.
+            System access is strictly restricted to these two username-and-password administrator accounts.
           </p>
 
           <div className="mt-4 divide-y divide-slate-200 border-y border-slate-200">
             {admins.map((admin) => (
-              <div key={admin.id} className="py-3.5 flex items-center justify-between gap-4">
+              <div key={admin.slot} className="py-3.5 flex items-center justify-between gap-4">
                 <div>
                   <p className="text-sm font-semibold text-slate-900">
                     {admin.fullName}
-                    {admin.id === currentUser.id ? ' (You)' : ''}
+                    {admin.slot === currentUser.slot ? ' (You)' : ''}
                   </p>
                   <p className="text-xs font-mono text-slate-500 mt-0.5">
-                    Username: {admin.username}
+                    Username: @{admin.username}
                   </p>
                 </div>
                 <span className="text-xs font-mono text-slate-600">

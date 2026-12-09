@@ -1,16 +1,17 @@
 import { ArrowRight, CalendarCheck, Users } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { apiRequest, formatTime12h, getCurrentLocalMonth } from '../../lib/api';
+import { formatTime12h, getCurrentLocalMonth, getFriendlyErrorMessage } from '../../lib/api';
+import { fetchAdminOverview } from '../../lib/firestoreAcademy';
 import type { AdminOverviewData } from '../../types';
 
 interface OverviewSectionProps {
-  token: string;
+  workspaceKey: string;
   onNavigateToAttendance: (classId: string) => void;
   onNavigateToStudents: () => void;
 }
 
 export function OverviewSection({
-  token,
+  workspaceKey,
   onNavigateToAttendance,
   onNavigateToStudents,
 }: OverviewSectionProps) {
@@ -23,17 +24,14 @@ export function OverviewSection({
     setLoading(true);
     setError(null);
     try {
-      const res = await apiRequest<AdminOverviewData>(
-        `/api/admin/overview?month=${encodeURIComponent(month)}`,
-        { token }
-      );
+      const res = await fetchAdminOverview(workspaceKey, month);
       setData(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load overview metrics.');
+      setError(getFriendlyErrorMessage(err, 'Failed to load overview metrics.'));
     } finally {
       setLoading(false);
     }
-  }, [token, month]);
+  }, [workspaceKey, month]);
 
   useEffect(() => {
     void loadOverview();
@@ -50,7 +48,10 @@ export function OverviewSection({
           </p>
         </div>
         <div className="flex items-center gap-3 shrink-0">
-          <label htmlFor="overview-month" className="text-xs font-medium text-slate-600 whitespace-nowrap">
+          <label
+            htmlFor="overview-month"
+            className="text-xs font-medium text-slate-600 whitespace-nowrap"
+          >
             Report Month
           </label>
           <input
@@ -99,7 +100,8 @@ export function OverviewSection({
                 {data.todaySummary.percentage.toFixed(1)}%
               </p>
               <p className="text-xs text-slate-600 mt-2 tabular-nums">
-                {data.todaySummary.present} Present · {data.todaySummary.absent} Absent ({data.todaySummary.marked} marked)
+                {data.todaySummary.present} Present · {data.todaySummary.absent} Absent (
+                {data.todaySummary.marked} marked)
               </p>
             </div>
 
@@ -136,7 +138,7 @@ export function OverviewSection({
                   Class-Wise Student Counts &amp; Attendance ({data.monthLabel})
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Attendance is tracked separately for each schedule.
+                  Attendance is tracked separately for each schedule and stored permanently in Cloud Firestore.
                 </p>
               </div>
               {data.students.total === 0 && (

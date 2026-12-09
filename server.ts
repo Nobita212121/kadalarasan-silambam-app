@@ -3,22 +3,19 @@ import express from 'express';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { initializeDatabaseDefaults } from './server/db.ts';
-import { createApiRouter } from './server/routes.ts';
 
 const PORT = 3000;
 const isProduction = process.env.NODE_ENV === 'production';
 
 async function startServer() {
-  await initializeDatabaseDefaults();
-
   const app = express();
   app.set('trust proxy', 1);
 
   const httpServer = http.createServer(app);
 
-  // API routes
-  app.use('/api', createApiRouter());
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok' });
+  });
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');

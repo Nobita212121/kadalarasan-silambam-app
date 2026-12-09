@@ -1,0 +1,338 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHex64(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function matchesWorkspaceRef(workspaceKey) {
+      return isValidHex64(workspaceKey)
+        && exists(/databases/$(database)/documents/academy/workspaceRef)
+        && get(/databases/$(database)/documents/academy/workspaceRef).data.workspaceKey == workspaceKey;
+    }
+
+    function matchesWorkspaceRefOrSetup(workspaceKey) {
+      return isValidHex64(workspaceKey) && (
+        (
+          !exists(/databases/$(database)/documents/academy/workspaceRef)
+          && getAfter(/databases/$(database)/documents/academy/workspaceRef).data.workspaceKey == workspaceKey
+        )
+        || (
+          exists(/databases/$(database)/documents/academy/workspaceRef)
+          && get(/databases/$(database)/documents/academy/workspaceRef).data.workspaceKey == workspaceKey
+        )
+      );
+    }
+
+    function adminSyncBatchProof() {
+      return getAfter(/databases/$(database)/documents/academy/adminSync).data.updatedAt == request.time;
+    }
+
+    // Validation Blueprints
+    function isValidAcademyInfo(data) {
+      return data.keys().hasAll(['academyName', 'masterName', 'contact', 'updatedAt'])
+        && data.keys().hasOnly(['academyName', 'masterName', 'contact', 'updatedAt'])
+        && data.academyName is string && data.academyName.size() >= 2 && data.academyName.size() <= 120
+        && data.masterName is string && data.masterName.size() >= 2 && data.masterName.size() <= 80
+        && data.contact is string && data.contact.size() >= 7 && data.contact.size() <= 20
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidPasswordSetup(data) {
+      return data.keys().hasAll(['initialized', 'updatedAt'])
+        && data.keys().hasOnly(['initialized', 'updatedAt'])
+        && data.initialized == true
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidWorkspaceRef(data) {
+      return data.keys().hasAll(['workspaceKey', 'updatedAt'])
+        && data.keys().hasOnly(['workspaceKey', 'updatedAt'])
+        && isValidHex64(data.workspaceKey)
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAdminSync(data) {
+      return data.keys().hasAll(['workspaceKey', 'updatedAt'])
+        && data.keys().hasOnly(['workspaceKey', 'updatedAt'])
+        && isValidHex64(data.workspaceKey)
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidClassSchedule(data, classId) {
+      return data.keys().hasAll(['id', 'name', 'slug', 'days', 'startTime', 'endTime', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'slug', 'days', 'startTime', 'endTime', 'updatedAt'])
+        && data.id is string && data.id == classId && data.id.matches('^(sat-sun|wed-fri|thu-sun)$')
+        && data.name is string && data.name.size() >= 3 && data.name.size() <= 40
+        && data.slug is string && data.slug.size() >= 3 && data.slug.size() <= 40
+        && data.days is list && data.days.size() >= 1 && data.days.size() <= 7 && data.days[0] is int
+        && data.startTime is string && data.startTime.size() == 5 && data.startTime.matches('^([01]\\d|2[0-3]):[0-5]\\d$')
+        && data.endTime is string && data.endTime.size() == 5 && data.endTime.matches('^([01]\\d|2[0-3]):[0-5]\\d$')
+        && data.startTime < data.endTime
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAdminVault(data) {
+      return data.keys().hasAll(['slot', 'username', 'fullName', 'workspaceKey', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['slot', 'username', 'fullName', 'workspaceKey', 'isActive', 'revokedByWorkspaceKey', 'createdAt', 'updatedAt'])
+        && data.slot is int && (data.slot == 1 || data.slot == 2)
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 32 && data.username.matches('^[a-z0-9._\\-]{3,32}$')
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80
+        && isValidHex64(data.workspaceKey)
+        && data.isActive is bool
+        && (!('revokedByWorkspaceKey' in data) || data.revokedByWorkspaceKey == null || isValidHex64(data.revokedByWorkspaceKey))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidWorkspaceAdmin(data, slotId) {
+      return data.keys().hasAll(['slot', 'username', 'fullName', 'vaultKey', 'updatedAt'])
+        && data.keys().hasOnly(['slot', 'username', 'fullName', 'vaultKey', 'updatedAt'])
+        && data.slot is int
+        && ((slotId == 'slot_1' && data.slot == 1) || (slotId == 'slot_2' && data.slot == 2))
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 32 && data.username.matches('^[a-z0-9._\\-]{3,32}$')
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80
+        && isValidHex64(data.vaultKey)
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidWorkspaceStudent(data, studentCode) {
+      return data.keys().hasAll(['studentCode', 'fullName', 'mobile', 'joinedDate', 'classId', 'isActive', 'portalKey', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['studentCode', 'fullName', 'mobile', 'age', 'guardianName', 'address', 'joinedDate', 'classId', 'isActive', 'portalKey', 'createdAt', 'updatedAt'])
+        && data.studentCode is string && data.studentCode == studentCode && data.studentCode.matches('^[A-Z0-9\\-]{4,32}$')
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.mobile is string && data.mobile.size() >= 7 && data.mobile.size() <= 18
+        && (!('age' in data) || data.age == null || (data.age is int && data.age >= 3 && data.age <= 99))
+        && (!('guardianName' in data) || data.guardianName == null || (data.guardianName is string && data.guardianName.size() <= 100))
+        && (!('address' in data) || data.address == null || (data.address is string && data.address.size() <= 200))
+        && data.joinedDate is string && data.joinedDate.size() == 10 && data.joinedDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.classId is string && data.classId.matches('^(sat-sun|wed-fri|thu-sun)$')
+        && data.isActive is bool
+        && isValidHex64(data.portalKey)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidStudentPortal(data) {
+      return data.keys().hasAll([
+          'studentCode', 'fullName', 'classId', 'className', 'startTime', 'endTime',
+          'isActive', 'currentMonth', 'currentMonthLabel',
+          'currentMonthPresentDays', 'currentMonthScheduledDays', 'currentMonthPercentage',
+          'overallPresentDays', 'overallScheduledDays', 'overallPercentage',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'studentCode', 'fullName', 'classId', 'className', 'startTime', 'endTime',
+          'isActive', 'currentMonth', 'currentMonthLabel',
+          'currentMonthPresentDays', 'currentMonthScheduledDays', 'currentMonthPercentage',
+          'overallPresentDays', 'overallScheduledDays', 'overallPercentage',
+          'createdAt', 'updatedAt'
+        ])
+        && data.studentCode is string && data.studentCode.matches('^[A-Z0-9\\-]{4,32}$')
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.classId is string && data.classId.matches('^(sat-sun|wed-fri|thu-sun)$')
+        && data.className is string && data.className.size() >= 3 && data.className.size() <= 40
+        && data.startTime is string && data.startTime.size() == 5 && data.startTime.matches('^([01]\\d|2[0-3]):[0-5]\\d$')
+        && data.endTime is string && data.endTime.size() == 5 && data.endTime.matches('^([01]\\d|2[0-3]):[0-5]\\d$')
+        && data.isActive is bool
+        && data.currentMonth is string && data.currentMonth.size() == 7 && data.currentMonth.matches('^\\d{4}-\\d{2}$')
+        && data.currentMonthLabel is string && data.currentMonthLabel.size() >= 1 && data.currentMonthLabel.size() <= 32
+        && data.currentMonthPresentDays is int && data.currentMonthPresentDays >= 0
+        && data.currentMonthScheduledDays is int && data.currentMonthScheduledDays >= 0
+        && data.currentMonthPercentage is number && data.currentMonthPercentage >= 0 && data.currentMonthPercentage <= 100
+        && data.overallPresentDays is int && data.overallPresentDays >= 0
+        && data.overallScheduledDays is int && data.overallScheduledDays >= 0
+        && data.overallPercentage is number && data.overallPercentage >= 0 && data.overallPercentage <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidWorkspaceAttendance(data, recordId) {
+      return data.keys().hasAll([
+          'studentCode', 'classId', 'attendanceDate', 'status',
+          'markedByUsername', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'studentCode', 'classId', 'attendanceDate', 'status',
+          'markedByUsername', 'createdAt', 'updatedAt'
+        ])
+        && data.studentCode is string && data.studentCode.matches('^[A-Z0-9\\-]{4,32}$')
+        && data.classId is string && data.classId.matches('^(sat-sun|wed-fri|thu-sun)$')
+        && data.attendanceDate is string && data.attendanceDate.size() == 10 && data.attendanceDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && recordId == (data.classId + '_' + data.attendanceDate + '_' + data.studentCode)
+        && data.status is string && data.status in ['present', 'absent']
+        && data.markedByUsername is string && data.markedByUsername.size() >= 3 && data.markedByUsername.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    // Connection test probe (read-only)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Academy metadata, one-time setup lock, and unreadable workspace/sync secrets
+    match /academy/{docId} {
+      allow get: if docId == 'info' || docId == 'passwordSetup';
+      allow list: if false;
+      allow create: if (
+        docId == 'passwordSetup'
+        && !exists(/databases/$(database)/documents/academy/workspaceRef)
+        && existsAfter(/databases/$(database)/documents/academy/workspaceRef)
+        && isValidPasswordSetup(incoming())
+      ) || (
+        docId == 'workspaceRef'
+        && !exists(/databases/$(database)/documents/academy/workspaceRef)
+        && existsAfter(/databases/$(database)/documents/academy/passwordSetup)
+        && isValidWorkspaceRef(incoming())
+      ) || (
+        docId == 'adminSync'
+        && isValidAdminSync(incoming())
+        && matchesWorkspaceRefOrSetup(incoming().workspaceKey)
+      ) || (
+        docId == 'info'
+        && isValidAcademyInfo(incoming())
+        && adminSyncBatchProof()
+      );
+      allow update: if (
+        docId == 'adminSync'
+        && isValidAdminSync(incoming())
+        && matchesWorkspaceRef(incoming().workspaceKey)
+      ) || (
+        docId == 'info'
+        && isValidAcademyInfo(incoming())
+        && adminSyncBatchProof()
+      );
+      allow delete: if false;
+    }
+
+    // Three Public Non-PII Class Schedules (writable only via AdminSync batch proof)
+    match /classes/{classId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(classId)
+        && isValidClassSchedule(incoming(), classId)
+        && adminSyncBatchProof();
+      allow delete: if false;
+    }
+
+    // PBKDF2-Keyed Administrator Vaults (get by exact 256-bit vaultKey only; zero listing)
+    match /adminVaults/{vaultKey} {
+      allow get: if isValidHex64(vaultKey) && existing().isActive == true;
+      allow list: if false;
+      allow create: if isValidHex64(vaultKey)
+        && isValidAdminVault(incoming())
+        && incoming().isActive == true
+        && incoming().revokedByWorkspaceKey == null
+        && incoming().createdAt == request.time
+        && matchesWorkspaceRefOrSetup(incoming().workspaceKey);
+      allow update: if isValidHex64(vaultKey)
+        && isValidAdminVault(incoming())
+        && incoming().workspaceKey == existing().workspaceKey
+        && incoming().slot == existing().slot
+        && incoming().username == existing().username
+        && (
+          (
+            existing().isActive == true
+            && incoming().isActive == false
+            && incoming().createdAt == existing().createdAt
+            && matchesWorkspaceRef(incoming().revokedByWorkspaceKey)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'revokedByWorkspaceKey', 'updatedAt'])
+          ) || (
+            existing().isActive == false
+            && incoming().isActive == true
+            && incoming().revokedByWorkspaceKey == null
+            && matchesWorkspaceRef(incoming().workspaceKey)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'revokedByWorkspaceKey', 'fullName', 'createdAt', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // PBKDF2-Keyed Student Portals (get by exact 256-bit portalKey only; zero PII; zero listing)
+    match /studentPortals/{portalKey} {
+      allow get: if isValidHex64(portalKey) && existing().isActive == true;
+      allow list: if false;
+      allow create: if isValidHex64(portalKey)
+        && isValidStudentPortal(incoming())
+        && incoming().createdAt == request.time
+        && adminSyncBatchProof();
+      allow update: if isValidHex64(portalKey)
+        && isValidStudentPortal(incoming())
+        && incoming().studentCode == existing().studentCode
+        && adminSyncBatchProof();
+      allow delete: if false;
+    }
+
+    // Secret-Keyed Admin Workspace (protected by 256-bit workspaceKey)
+    match /workspaces/{workspaceKey} {
+      allow read, write: if false;
+
+      match /admins/{slotId} {
+        allow get, list: if matchesWorkspaceRef(workspaceKey);
+        allow create: if matchesWorkspaceRefOrSetup(workspaceKey)
+          && (slotId == 'slot_1' || slotId == 'slot_2')
+          && isValidWorkspaceAdmin(incoming(), slotId);
+        allow update: if matchesWorkspaceRef(workspaceKey)
+          && (slotId == 'slot_1' || slotId == 'slot_2')
+          && isValidWorkspaceAdmin(incoming(), slotId)
+          && incoming().slot == existing().slot;
+        allow delete: if false;
+      }
+
+      match /students/{studentCode} {
+        allow get, list: if matchesWorkspaceRef(workspaceKey);
+        allow create: if matchesWorkspaceRef(workspaceKey)
+          && isValidId(studentCode)
+          && isValidWorkspaceStudent(incoming(), studentCode)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/classes/$(incoming().classId));
+        allow update: if matchesWorkspaceRef(workspaceKey)
+          && isValidId(studentCode)
+          && isValidWorkspaceStudent(incoming(), studentCode)
+          && incoming().createdAt == existing().createdAt
+          && incoming().studentCode == existing().studentCode
+          && exists(/databases/$(database)/documents/classes/$(incoming().classId));
+        allow delete: if false;
+      }
+
+      match /attendance/{recordId} {
+        allow get, list: if matchesWorkspaceRef(workspaceKey);
+        allow create: if matchesWorkspaceRef(workspaceKey)
+          && isValidId(recordId)
+          && isValidWorkspaceAttendance(incoming(), recordId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/workspaces/$(workspaceKey)/students/$(incoming().studentCode))
+          && get(/databases/$(database)/documents/workspaces/$(workspaceKey)/students/$(incoming().studentCode)).data.classId == incoming().classId
+          && get(/databases/$(database)/documents/workspaces/$(workspaceKey)/students/$(incoming().studentCode)).data.isActive == true;
+        allow update: if matchesWorkspaceRef(workspaceKey)
+          && isValidId(recordId)
+          && isValidWorkspaceAttendance(incoming(), recordId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().studentCode == existing().studentCode
+          && incoming().classId == existing().classId
+          && incoming().attendanceDate == existing().attendanceDate
+          && exists(/databases/$(database)/documents/workspaces/$(workspaceKey)/students/$(incoming().studentCode))
+          && get(/databases/$(database)/documents/workspaces/$(workspaceKey)/students/$(incoming().studentCode)).data.classId == incoming().classId;
+        allow delete: if false;
+      }
+    }
+  }
+}

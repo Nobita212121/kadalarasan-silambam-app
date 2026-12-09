@@ -1,14 +1,15 @@
 import { Download, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { apiRequest, formatTime12h, getCurrentLocalMonth } from '../../lib/api';
+import { formatTime12h, getCurrentLocalMonth, getFriendlyErrorMessage } from '../../lib/api';
+import { fetchMonthlyReport } from '../../lib/firestoreAcademy';
 import type { ClassSchedule, MonthlyReportRow } from '../../types';
 
 interface ReportsSectionProps {
-  token: string;
+  workspaceKey: string;
   classes: ClassSchedule[];
 }
 
-export function ReportsSection({ token, classes }: ReportsSectionProps) {
+export function ReportsSection({ workspaceKey, classes }: ReportsSectionProps) {
   const [month, setMonth] = useState(getCurrentLocalMonth());
   const [classFilter, setClassFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -21,22 +22,15 @@ export function ReportsSection({ token, classes }: ReportsSectionProps) {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiRequest<{
-        month: string;
-        monthLabel: string;
-        rows: MonthlyReportRow[];
-      }>(
-        `/api/admin/reports/monthly?month=${encodeURIComponent(month)}&classId=${encodeURIComponent(classFilter)}`,
-        { token }
-      );
+      const res = await fetchMonthlyReport(workspaceKey, month, classFilter);
       setMonthLabel(res.monthLabel);
       setRows(res.rows);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load monthly attendance report.');
+      setError(getFriendlyErrorMessage(err, 'Unable to load monthly attendance report.'));
     } finally {
       setLoading(false);
     }
-  }, [token, month, classFilter]);
+  }, [workspaceKey, month, classFilter]);
 
   useEffect(() => {
     void loadReports();
@@ -108,7 +102,9 @@ export function ReportsSection({ token, classes }: ReportsSectionProps) {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900">Monthly Attendance Reports</h2>
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
+            Monthly Attendance Reports
+          </h2>
           <p className="text-sm text-slate-600 mt-0.5">
             Calculated via (Total Present Days / Total Scheduled Class Days) × 100.
           </p>
@@ -202,15 +198,13 @@ export function ReportsSection({ token, classes }: ReportsSectionProps) {
               </thead>
               <tbody className="divide-y divide-slate-200 text-sm">
                 {filteredRows.map((row) => (
-                  <tr key={row.studentId} className="hover:bg-slate-50/60 transition-colors">
+                  <tr key={row.studentCode} className="hover:bg-slate-50/60 transition-colors">
                     <td className="py-3.5 px-4 font-mono tabular-nums font-semibold text-navy-900 whitespace-nowrap">
                       {row.studentCode}
                     </td>
                     <td className="py-3.5 px-4">
                       <p className="font-semibold text-slate-900">{row.fullName}</p>
-                      {!row.isActive && (
-                        <p className="text-xs text-red-700">Inactive account</p>
-                      )}
+                      {!row.isActive && <p className="text-xs text-red-700">Inactive account</p>}
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <p className="text-slate-900">{row.className}</p>

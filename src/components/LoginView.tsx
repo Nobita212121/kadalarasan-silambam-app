@@ -1,25 +1,61 @@
 import { Eye, EyeOff, Lock, Phone, ShieldCheck, User, UserCheck } from 'lucide-react';
 import React, { useState } from 'react';
-import { apiRequest, formatTime12h } from '../lib/api';
-import type { AcademyInfo, AuthUser } from '../types';
+import { formatTime12h, getFriendlyErrorMessage } from '../lib/api';
+import {
+  loginAdminWithPassword,
+  loginStudentWithPassword,
+  setupInitialAdmins,
+} from '../lib/firestoreAcademy';
+import type { AcademyInfo, AuthAdminUser, StudentDashboardData } from '../types';
 import { AcademyLogo } from './AcademyLogo';
 
 interface LoginViewProps {
   academyInfo: AcademyInfo;
-  onLoginSuccess: (token: string, user: AuthUser) => void;
+  onAdminAuthenticated: (user: AuthAdminUser) => void;
+  onStudentAuthenticated: (data: StudentDashboardData) => void;
   onSetupCompleted: () => Promise<void>;
 }
 
-export function LoginView({ academyInfo, onLoginSuccess, onSetupCompleted }: LoginViewProps) {
+const SAVED_STUDENT_ID_KEY = 'ksa_saved_student_id';
+const SAVED_ADMIN_USERNAME_KEY = 'ksa_saved_admin_username';
+
+function readSavedValue(key: string): string {
+  try {
+    return window.localStorage.getItem(key) || '';
+  } catch {
+    return '';
+  }
+}
+
+function writeSavedValue(key: string, value: string): void {
+  try {
+    if (value) {
+      window.localStorage.setItem(key, value);
+    } else {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors in restricted iframes
+  }
+}
+
+export function LoginView({
+  academyInfo,
+  onAdminAuthenticated,
+  onStudentAuthenticated,
+  onSetupCompleted,
+}: LoginViewProps) {
   const [roleTab, setRoleTab] = useState<'student' | 'admin'>('student');
-  const [studentCode, setStudentCode] = useState('');
-  const [adminUsername, setAdminUsername] = useState('');
+  const [studentCode, setStudentCode] = useState(() => readSavedValue(SAVED_STUDENT_ID_KEY));
+  const [rememberStudentId, setRememberStudentId] = useState(true);
+  const [adminUsername, setAdminUsername] = useState(() => readSavedValue(SAVED_ADMIN_USERNAME_KEY));
+  const [rememberAdminUsername, setRememberAdminUsername] = useState(true);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // First-Run Setup state for the two authorized administrators
+  // One-time setup state for the two authorized administrators
   const [a1Username, setA1Username] = useState('moorthi');
   const [a1FullName, setA1FullName] = useState('Master Moorthi');
   const [a1Password, setA1Password] = useState('');
@@ -35,20 +71,18 @@ export function LoginView({ academyInfo, onLoginSuccess, onSetupCompleted }: Log
     setLoading(true);
     try {
       if (roleTab === 'admin') {
-        const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/admin/login', {
-          method: 'POST',
-          body: { username: adminUsername.trim(), password },
-        });
-        onLoginSuccess(res.token, res.user);
+        const cleanUsername = adminUsername.trim().toLowerCase();
+        const admin = await loginAdminWithPassword(cleanUsername, password);
+        writeSavedValue(SAVED_ADMIN_USERNAME_KEY, rememberAdminUsername ? cleanUsername : '');
+        onAdminAuthenticated(admin);
       } else {
-        const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/student/login', {
-          method: 'POST',
-          body: { studentCode: studentCode.trim(), password },
-        });
-        onLoginSuccess(res.token, res.user);
+        const cleanStudentId = studentCode.trim().toUpperCase();
+        const portalData = await loginStudentWithPassword(cleanStudentId, password);
+        writeSavedValue(SAVED_STUDENT_ID_KEY, rememberStudentId ? cleanStudentId : '');
+        onStudentAuthenticated(portalData);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to sign in. Please try again.');
+      setError(getFriendlyErrorMessage(err, 'Unable to sign in. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -59,19 +93,18 @@ export function LoginView({ academyInfo, onLoginSuccess, onSetupCompleted }: Log
     setSetupError(null);
     setSetupLoading(true);
     try {
-      await apiRequest('/api/auth/setup-admins', {
-        method: 'POST',
-        body: {
-          admin1: { username: a1Username, fullName: a1FullName, password: a1Password },
-          admin2: { username: a2Username, fullName: a2FullName, password: a2Password },
-        },
+      await setupInitialAdmins({
+        admin1: { username: a1Username, fullName: a1FullName, password: a1Password },
+        admin2: { username: a2Username, fullName: a2FullName, password: a2Password },
       });
       await onSetupCompleted();
       setRoleTab('admin');
-      setAdminUsername(a1Username.trim().toLowerCase());
+      const cleanU1 = a1Username.trim().toLowerCase();
+      setAdminUsername(cleanU1);
+      writeSavedValue(SAVED_ADMIN_USERNAME_KEY, cleanU1);
       setPassword('');
     } catch (err) {
-      setSetupError(err instanceof Error ? err.message : 'Setup failed. Check your entries.');
+      setSetupError(getFriendlyErrorMessage(err, 'Setup failed. Check your entries.'));
     } finally {
       setSetupLoading(false);
     }
@@ -129,7 +162,7 @@ export function LoginView({ academyInfo, onLoginSuccess, onSetupCompleted }: Log
         </div>
 
         <p className="mt-8 text-xs text-slate-400">
-          Authorized access only. Students sign in with their academy-issued Student ID to view attendance percentages.
+          Authorized access only. Students sign in with their academy-issued Student ID and password to view attendance percentages.
         </p>
       </aside>
 
@@ -143,7 +176,7 @@ export function LoginView({ academyInfo, onLoginSuccess, onSetupCompleted }: Log
                 <h2 className="text-xl font-bold tracking-tight">Initial Administrator Setup</h2>
               </div>
               <p className="text-sm text-slate-600 mb-6">
-                Configure credentials for the two authorized academy administrators. This one-time setup locks once saved.
+                Set usernames and passwords for the two authorized academy administrators. This one-time setup saves permanently and locks once submitted.
               </p>
 
               {setupError && (
@@ -264,7 +297,7 @@ export function LoginView({ academyInfo, onLoginSuccess, onSetupCompleted }: Log
               <div className="mb-6">
                 <h2 className="text-2xl font-bold tracking-tight text-slate-900">Sign In</h2>
                 <p className="text-sm text-slate-600 mt-1">
-                  Select your portal to access attendance records.
+                  Enter your credentials to access attendance records.
                 </p>
               </div>
 
@@ -281,6 +314,7 @@ export function LoginView({ academyInfo, onLoginSuccess, onSetupCompleted }: Log
                   onClick={() => {
                     setRoleTab('student');
                     setError(null);
+                    setPassword('');
                   }}
                   className={`py-2 px-3 rounded-md text-sm font-medium transition-colors flex items-center justify-center gap-2 whitespace-nowrap ${
                     roleTab === 'student'
@@ -298,6 +332,7 @@ export function LoginView({ academyInfo, onLoginSuccess, onSetupCompleted }: Log
                   onClick={() => {
                     setRoleTab('admin');
                     setError(null);
+                    setPassword('');
                   }}
                   className={`py-2 px-3 rounded-md text-sm font-medium transition-colors flex items-center justify-center gap-2 whitespace-nowrap ${
                     roleTab === 'admin'
@@ -321,13 +356,27 @@ export function LoginView({ academyInfo, onLoginSuccess, onSetupCompleted }: Log
 
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 {roleTab === 'student' ? (
-                  <div>
-                    <label
-                      htmlFor="student-code-input"
-                      className="block text-sm font-medium text-slate-700 mb-1.5"
-                    >
-                      Student ID
-                    </label>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="student-code-input"
+                        className="block text-sm font-medium text-slate-700"
+                      >
+                        Student ID
+                      </label>
+                      {studentCode && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStudentCode('');
+                            writeSavedValue(SAVED_STUDENT_ID_KEY, '');
+                          }}
+                          className="text-xs font-medium text-navy-700 hover:underline whitespace-nowrap"
+                        >
+                          Clear saved ID
+                        </button>
+                      )}
+                    </div>
                     <div className="relative">
                       <User className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
@@ -336,20 +385,56 @@ export function LoginView({ academyInfo, onLoginSuccess, onSetupCompleted }: Log
                         required
                         autoComplete="username"
                         value={studentCode}
-                        onChange={(e) => setStudentCode(e.target.value)}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setStudentCode(next);
+                          if (rememberStudentId) {
+                            writeSavedValue(SAVED_STUDENT_ID_KEY, next.trim().toUpperCase());
+                          }
+                        }}
                         placeholder="e.g. KSA-2026-001"
                         className="w-full pl-10 pr-3.5 py-2.5 text-sm font-mono uppercase border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-navy-700 focus:border-navy-700"
                       />
                     </div>
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={rememberStudentId}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setRememberStudentId(checked);
+                          writeSavedValue(
+                            SAVED_STUDENT_ID_KEY,
+                            checked ? studentCode.trim().toUpperCase() : ''
+                          );
+                        }}
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-navy-900 focus:ring-navy-700"
+                      />
+                      Keep Student ID saved on this device
+                    </label>
                   </div>
                 ) : (
-                  <div>
-                    <label
-                      htmlFor="admin-username-input"
-                      className="block text-sm font-medium text-slate-700 mb-1.5"
-                    >
-                      Administrator Username
-                    </label>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="admin-username-input"
+                        className="block text-sm font-medium text-slate-700"
+                      >
+                        Administrator Username
+                      </label>
+                      {adminUsername && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAdminUsername('');
+                            writeSavedValue(SAVED_ADMIN_USERNAME_KEY, '');
+                          }}
+                          className="text-xs font-medium text-navy-700 hover:underline whitespace-nowrap"
+                        >
+                          Clear saved username
+                        </button>
+                      )}
+                    </div>
                     <div className="relative">
                       <User className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
@@ -358,11 +443,33 @@ export function LoginView({ academyInfo, onLoginSuccess, onSetupCompleted }: Log
                         required
                         autoComplete="username"
                         value={adminUsername}
-                        onChange={(e) => setAdminUsername(e.target.value)}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setAdminUsername(next);
+                          if (rememberAdminUsername) {
+                            writeSavedValue(SAVED_ADMIN_USERNAME_KEY, next.trim().toLowerCase());
+                          }
+                        }}
                         placeholder="Enter admin username"
                         className="w-full pl-10 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-navy-700 focus:border-navy-700"
                       />
                     </div>
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={rememberAdminUsername}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setRememberAdminUsername(checked);
+                          writeSavedValue(
+                            SAVED_ADMIN_USERNAME_KEY,
+                            checked ? adminUsername.trim().toLowerCase() : ''
+                          );
+                        }}
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-navy-900 focus:ring-navy-700"
+                      />
+                      Keep administrator username saved
+                    </label>
                   </div>
                 )}
 
@@ -412,7 +519,7 @@ export function LoginView({ academyInfo, onLoginSuccess, onSetupCompleted }: Log
               <p className="mt-6 text-xs text-slate-500 text-center">
                 {roleTab === 'student'
                   ? `Forgot your Student ID or password? Contact Master ${academyInfo.masterName} at ${academyInfo.contact}.`
-                  : 'Restricted to the two authorized academy administrators.'}
+                  : 'Restricted strictly to the two authorized academy administrators.'}
               </p>
             </div>
           )}

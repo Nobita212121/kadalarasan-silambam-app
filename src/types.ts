@@ -17,25 +17,15 @@ export interface AcademyInfo {
 }
 
 export interface AuthAdminUser {
-  id: number;
   role: 'admin';
   slot: 1 | 2;
   username: string;
   fullName: string;
+  workspaceKey: string;
+  vaultKey: string;
 }
-
-export interface AuthStudentUser {
-  id: number;
-  role: 'student';
-  studentCode: string;
-  fullName: string;
-  classId: string;
-}
-
-export type AuthUser = AuthAdminUser | AuthStudentUser;
 
 export interface AdminSlotInfo {
-  id: number;
   slot: 1 | 2;
   username: string;
   fullName: string;
@@ -86,7 +76,6 @@ export interface AdminOverviewData {
 }
 
 export interface StudentRecordItem {
-  id: number;
   studentCode: string;
   fullName: string;
   mobile: string;
@@ -105,14 +94,12 @@ export interface StudentRecordItem {
 }
 
 export interface AttendanceRosterItem {
-  studentId: number;
   studentCode: string;
   fullName: string;
   mobile: string;
   joinedDate: string;
-  attendanceId: number | null;
+  isMarked: boolean;
   status: 'present' | 'absent' | null;
-  notes: string | null;
   markedAt: string | null;
 }
 
@@ -130,7 +117,6 @@ export interface AttendanceSessionResponse {
 }
 
 export interface MonthlyReportRow {
-  studentId: number;
   studentCode: string;
   fullName: string;
   mobile: string;
@@ -158,7 +144,6 @@ export interface StudentDashboardData {
     fullName: string;
     classSchedule: {
       name: string;
-      days: number[];
       startTime: string;
       endTime: string;
     };

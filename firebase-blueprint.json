@@ -1,0 +1,210 @@
+{
+  "entities": {
+    "AcademyInfo": {
+      "title": "AcademyInfo",
+      "description": "Public academy identity and contact details displayed on portals.",
+      "type": "object",
+      "properties": {
+        "academyName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "masterName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "contact": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["academyName", "masterName", "contact", "updatedAt"]
+    },
+    "PasswordSetupFlag": {
+      "title": "PasswordSetupFlag",
+      "description": "Public lock flag indicating whether initial two-admin setup is complete.",
+      "type": "object",
+      "properties": {
+        "initialized": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["initialized", "updatedAt"]
+    },
+    "WorkspaceRef": {
+      "title": "WorkspaceRef",
+      "description": "Unreadable server-side reference storing the 256-bit workspace key.",
+      "type": "object",
+      "properties": {
+        "workspaceKey": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceKey", "updatedAt"]
+    },
+    "AdminSyncProof": {
+      "title": "AdminSyncProof",
+      "description": "Unreadable batch-sync proof document updated atomically by admins.",
+      "type": "object",
+      "properties": {
+        "workspaceKey": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceKey", "updatedAt"]
+    },
+    "AdminVault": {
+      "title": "AdminVault",
+      "description": "PBKDF2-keyed administrator credential vault (max 2 active admin slots).",
+      "type": "object",
+      "properties": {
+        "slot": { "type": "integer" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[a-z0-9._\\-]{3,32}$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "workspaceKey": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "isActive": { "type": "boolean" },
+        "revokedByWorkspaceKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slot", "username", "fullName", "workspaceKey", "isActive", "createdAt", "updatedAt"]
+    },
+    "WorkspaceAdmin": {
+      "title": "WorkspaceAdmin",
+      "description": "Metadata for the two authorized administrator slots inside the workspace.",
+      "type": "object",
+      "properties": {
+        "slot": { "type": "integer" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[a-z0-9._\\-]{3,32}$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "vaultKey": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slot", "username", "fullName", "vaultKey", "updatedAt"]
+    },
+    "ClassSchedule": {
+      "title": "ClassSchedule",
+      "description": "Three training class schedules with configurable start/end times.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^(sat-sun|wed-fri|thu-sun)$" },
+        "name": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "slug": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "days": { "type": "array" },
+        "startTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+        "endTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "slug", "days", "startTime", "endTime", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Private student record managed exclusively by authorized administrators.",
+      "type": "object",
+      "properties": {
+        "studentCode": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9\\-]{4,32}$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "mobile": { "type": "string", "minLength": 7, "maxLength": 18 },
+        "age": { "type": "integer" },
+        "guardianName": { "type": "string", "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 200 },
+        "joinedDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "classId": { "type": "string", "pattern": "^(sat-sun|wed-fri|thu-sun)$" },
+        "isActive": { "type": "boolean" },
+        "portalKey": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentCode", "fullName", "mobile", "joinedDate", "classId", "isActive", "portalKey", "createdAt", "updatedAt"]
+    },
+    "StudentPortal": {
+      "title": "StudentPortal",
+      "description": "PBKDF2-keyed isolated student dashboard summary containing no PII or registers.",
+      "type": "object",
+      "properties": {
+        "studentCode": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9\\-]{4,32}$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "classId": { "type": "string", "pattern": "^(sat-sun|wed-fri|thu-sun)$" },
+        "className": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "startTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+        "endTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+        "isActive": { "type": "boolean" },
+        "currentMonth": { "type": "string", "pattern": "^\\d{4}-\\d{2}$" },
+        "currentMonthLabel": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "currentMonthPresentDays": { "type": "integer" },
+        "currentMonthScheduledDays": { "type": "integer" },
+        "currentMonthPercentage": { "type": "number" },
+        "overallPresentDays": { "type": "integer" },
+        "overallScheduledDays": { "type": "integer" },
+        "overallPercentage": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "studentCode",
+        "fullName",
+        "classId",
+        "className",
+        "startTime",
+        "endTime",
+        "isActive",
+        "currentMonth",
+        "currentMonthLabel",
+        "currentMonthPresentDays",
+        "currentMonthScheduledDays",
+        "currentMonthPercentage",
+        "overallPresentDays",
+        "overallScheduledDays",
+        "overallPercentage",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Class-isolated attendance record keyed deterministically by classId_date_studentCode.",
+      "type": "object",
+      "properties": {
+        "studentCode": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9\\-]{4,32}$" },
+        "classId": { "type": "string", "pattern": "^(sat-sun|wed-fri|thu-sun)$" },
+        "attendanceDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["present", "absent"] },
+        "markedByUsername": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentCode", "classId", "attendanceDate", "status", "markedByUsername", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/academy/info": {
+      "schema": { "$ref": "#/entities/AcademyInfo" },
+      "description": "Public academy metadata"
+    },
+    "/academy/passwordSetup": {
+      "schema": { "$ref": "#/entities/PasswordSetupFlag" },
+      "description": "Public one-time setup status flag"
+    },
+    "/academy/workspaceRef": {
+      "schema": { "$ref": "#/entities/WorkspaceRef" },
+      "description": "Unreadable server-side workspace key reference"
+    },
+    "/academy/adminSync": {
+      "schema": { "$ref": "#/entities/AdminSyncProof" },
+      "description": "Unreadable batch-sync proof document for admin writes"
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/ClassSchedule" },
+      "description": "Three configurable academy class schedules"
+    },
+    "/adminVaults/{vaultKey}": {
+      "schema": { "$ref": "#/entities/AdminVault" },
+      "description": "PBKDF2-keyed administrator vaults"
+    },
+    "/studentPortals/{portalKey}": {
+      "schema": { "$ref": "#/entities/StudentPortal" },
+      "description": "PBKDF2-keyed student attendance percentage portals"
+    },
+    "/workspaces/{workspaceKey}/admins/{slotId}": {
+      "schema": { "$ref": "#/entities/WorkspaceAdmin" },
+      "description": "Authorized admin slots metadata"
+    },
+    "/workspaces/{workspaceKey}/students/{studentCode}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Private student records"
+    },
+    "/workspaces/{workspaceKey}/attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Class-isolated attendance entries"
+    }
+  }
+}

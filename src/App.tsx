@@ -2,25 +2,25 @@ import { useCallback, useEffect, useState } from 'react';
 import { AdminDashboard } from './components/AdminDashboard';
 import { LoginView } from './components/LoginView';
 import { StudentDashboard } from './components/StudentDashboard';
-import { apiRequest } from './lib/api';
-import type { AcademyInfo, AuthUser } from './types';
+import { fetchPublicAcademyInfo } from './lib/firestoreAcademy';
+import type { AcademyInfo, AuthAdminUser, StudentDashboardData } from './types';
 
 export default function App() {
   const [academyInfo, setAcademyInfo] = useState<AcademyInfo | null>(null);
   const [loadingInfo, setLoadingInfo] = useState(true);
   const [infoError, setInfoError] = useState<string | null>(null);
 
-  // Session token and authenticated user are held strictly in React memory
-  const [token, setToken] = useState<string | null>(null);
-  const [user, setUser] = useState<AuthUser | null>(null);
+  // Authenticated session data is held strictly in React memory
+  const [adminUser, setAdminUser] = useState<AuthAdminUser | null>(null);
+  const [studentPortalData, setStudentPortalData] = useState<StudentDashboardData | null>(null);
 
   const loadAcademyInfo = useCallback(async () => {
     try {
-      const info = await apiRequest<AcademyInfo>('/api/public/academy-info');
+      const info = await fetchPublicAcademyInfo();
       setAcademyInfo(info);
       setInfoError(null);
     } catch (err) {
-      setInfoError(err instanceof Error ? err.message : 'Unable to reach academy server.');
+      setInfoError(err instanceof Error ? err.message : 'Unable to reach academy database.');
     } finally {
       setLoadingInfo(false);
     }
@@ -30,14 +30,9 @@ export default function App() {
     void loadAcademyInfo();
   }, [loadAcademyInfo]);
 
-  const handleLoginSuccess = (newToken: string, authedUser: AuthUser) => {
-    setToken(newToken);
-    setUser(authedUser);
-  };
-
   const handleLogout = () => {
-    setToken(null);
-    setUser(null);
+    setAdminUser(null);
+    setStudentPortalData(null);
   };
 
   if (loadingInfo) {
@@ -76,28 +71,34 @@ export default function App() {
     );
   }
 
-  if (!token || !user) {
+  if (adminUser) {
     return (
-      <LoginView
+      <AdminDashboard
+        user={adminUser}
         academyInfo={academyInfo}
-        onLoginSuccess={handleLoginSuccess}
-        onSetupCompleted={loadAcademyInfo}
+        onLogout={handleLogout}
+        onAdminUpdated={(nextAdmin) => setAdminUser(nextAdmin)}
+        onRefreshAcademyInfo={loadAcademyInfo}
       />
     );
   }
 
-  if (user.role === 'student') {
-    return <StudentDashboard token={token} onLogout={handleLogout} />;
+  if (studentPortalData) {
+    return <StudentDashboard data={studentPortalData} onLogout={handleLogout} />;
   }
 
   return (
-    <AdminDashboard
-      token={token}
-      user={user}
+    <LoginView
       academyInfo={academyInfo}
-      onLogout={handleLogout}
-      onTokenRotated={(nextToken) => setToken(nextToken)}
-      onRefreshAcademyInfo={loadAcademyInfo}
+      onAdminAuthenticated={(admin) => {
+        setAdminUser(admin);
+        setStudentPortalData(null);
+      }}
+      onStudentAuthenticated={(portalData) => {
+        setStudentPortalData(portalData);
+        setAdminUser(null);
+      }}
+      onSetupCompleted={loadAcademyInfo}
     />
   );
 }

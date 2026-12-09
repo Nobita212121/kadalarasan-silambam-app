@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { apiRequest } from '../lib/api';
+import { listAdminClasses } from '../lib/firestoreAcademy';
 import type { AcademyInfo, AuthAdminUser, ClassSchedule } from '../types';
 import { AcademyLogo } from './AcademyLogo';
 import { AttendanceSection } from './admin/AttendanceSection';
@@ -22,11 +22,10 @@ import { StudentsSection } from './admin/StudentsSection';
 type AdminTab = 'overview' | 'students' | 'attendance' | 'reports' | 'settings';
 
 interface AdminDashboardProps {
-  token: string;
   user: AuthAdminUser;
   academyInfo: AcademyInfo;
   onLogout: () => void;
-  onTokenRotated: (newToken: string) => void;
+  onAdminUpdated: (nextAdmin: AuthAdminUser) => void;
   onRefreshAcademyInfo: () => Promise<void>;
 }
 
@@ -39,11 +38,10 @@ const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboa
 ];
 
 export function AdminDashboard({
-  token,
   user,
   academyInfo,
   onLogout,
-  onTokenRotated,
+  onAdminUpdated,
   onRefreshAcademyInfo,
 }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
@@ -53,13 +51,13 @@ export function AdminDashboard({
 
   const refreshClasses = useCallback(async () => {
     try {
-      const res = await apiRequest<{ classes: ClassSchedule[] }>('/api/admin/classes', { token });
-      setClasses(res.classes);
+      const nextClasses = await listAdminClasses();
+      setClasses(nextClasses);
       await onRefreshAcademyInfo();
     } catch {
       // Fallback to existing classes
     }
-  }, [token, onRefreshAcademyInfo]);
+  }, [onRefreshAcademyInfo]);
 
   useEffect(() => {
     setClasses(academyInfo.classes);
@@ -111,15 +109,17 @@ export function AdminDashboard({
         </nav>
 
         <div className="p-5 border-t border-white/10 space-y-3 text-xs text-slate-300">
-          <div>
-            <p className="font-semibold text-white">{user.fullName}</p>
-            <p className="text-slate-400">
+          <div className="min-w-0">
+            <p className="font-semibold text-white truncate">{user.fullName}</p>
+            <p className="text-slate-400 truncate">
               Admin Slot {user.slot} · @{user.username}
             </p>
           </div>
           <div className="pt-2 border-t border-white/10 flex items-center gap-1.5 text-slate-400">
-            <Phone className="h-3.5 w-3.5" />
-            <span>Master {academyInfo.masterName} · {academyInfo.contact}</span>
+            <Phone className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Master {academyInfo.masterName} · {academyInfo.contact}
+            </span>
           </div>
           <button
             type="button"
@@ -202,9 +202,9 @@ export function AdminDashboard({
               </nav>
             </div>
 
-            <div className="pt-4 border-t border-white/15 text-xs text-slate-300 space-y-1">
-              <p className="font-semibold text-white">{user.fullName}</p>
-              <p className="text-slate-400">
+            <div className="pt-4 border-t border-white/15 text-xs text-slate-300 space-y-1 min-w-0">
+              <p className="font-semibold text-white truncate">{user.fullName}</p>
+              <p className="text-slate-400 truncate">
                 Admin Slot {user.slot} · @{user.username}
               </p>
             </div>
@@ -231,7 +231,7 @@ export function AdminDashboard({
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           {activeTab === 'overview' && (
             <OverviewSection
-              token={token}
+              workspaceKey={user.workspaceKey}
               onNavigateToAttendance={(classId) => {
                 setAttendanceClassId(classId);
                 setActiveTab('attendance');
@@ -240,26 +240,25 @@ export function AdminDashboard({
             />
           )}
           {activeTab === 'students' && (
-            <StudentsSection token={token} classes={classes} />
+            <StudentsSection workspaceKey={user.workspaceKey} classes={classes} />
           )}
           {activeTab === 'attendance' && (
             <AttendanceSection
-              token={token}
+              admin={user}
               classes={classes}
               initialClassId={attendanceClassId}
               onNavigateToStudents={() => setActiveTab('students')}
             />
           )}
           {activeTab === 'reports' && (
-            <ReportsSection token={token} classes={classes} />
+            <ReportsSection workspaceKey={user.workspaceKey} classes={classes} />
           )}
           {activeTab === 'settings' && (
             <ClassesSettingsSection
-              token={token}
               currentUser={user}
               classes={classes}
               onClassesUpdated={refreshClasses}
-              onTokenRotated={onTokenRotated}
+              onAdminUpdated={onAdminUpdated}
             />
           )}
         </main>
