@@ -1,0 +1,6 @@
+{
+  "name": "Kadalarasan Silambam Academy",
+  "description": "Student attendance management system for Kadalarasan Silambam Sports & Martial Arts Academy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
